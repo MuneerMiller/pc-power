@@ -236,6 +236,7 @@ func helperMain(background bool) {
 		return
 	}
 	go helperLoop()
+	go watchDownloads()
 	if !background {
 		openWindow(windowURL(helperDir))
 	}

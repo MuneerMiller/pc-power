@@ -380,6 +380,9 @@ class Api {
   }
 }
 
+/// How the phone reached a PC last: at home, over the home VPN, or over the internet (open ports).
+String via(Pc pc) => pc.viaRemote ? 'via the internet' : (HomeVpn.up ? 'via home VPN' : 'at home');
+
 String scheduleWhen(Map s) {
   final days = (s['days'] as List? ?? []).cast<int>().toList()..sort();
   if (days.isEmpty) return 'once on ${s['date']}';
@@ -432,6 +435,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Wi-Fi to mobile data and back while the app is open: the home VPN follows.
+    HomeVpn.follow(inForeground: () => foreground && mounted, atHome: atHome, changed: () => mounted ? check() : null);
     Future.wait([Store.load(), Groups.load()]).then((_) async {
       if (!mounted) return;
       Groups.tidy();
@@ -444,9 +449,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Timer? vpnOff;
+  bool foreground = true;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
+    foreground = s == AppLifecycleState.resumed;
     if (s == AppLifecycleState.paused || s == AppLifecycleState.detached) {
       // The app was closed or left: turn the home VPN off. The short wait only covers Android's own
       // one-time "allow VPN connection" prompt, which briefly puts the app in the background.
@@ -478,6 +485,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<bool> atHome() async {
     final pcs = Store.pcs.where((p) => !p.needsPairing).toList();
     if (pcs.isEmpty) return true; // nothing to reach
+    // Not on the home network at all (mobile data, another Wi-Fi): no need to try the PCs first.
+    if (await HomeVpn.onHomeNetwork() == false) return false;
     final tries = [for (final pc in pcs) Api.status(pc, via: 'home').then((_) => true).timeout(const Duration(milliseconds: 2500)).catchError((_) => false)];
     return (await Future.wait(tries)).any((ok) => ok);
   }
@@ -505,10 +514,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Turn on, then open the PC: it waits for the PC to start and shows its controls when it is up.
   Future<void> wake(Pc pc) async {
     try {
       final msg = await Api.turnOn(pc);
-      if (mounted) toast(context, msg);
+      if (!mounted) return;
+      toast(context, msg);
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => PcPage(pc: pc, justWoken: true)));
+      if (mounted) check();
     } catch (e) {
       if (mounted) toast(context, '$e');
     }
@@ -618,7 +631,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                             : online[pc.id] == null
                             ? 'Checking…'
                             : online[pc.id]!
-                            ? 'On · ${pc.host}'
+                            ? 'On · ${via(pc)}'
                             : 'Off or out of reach',
                       ),
                       trailing: online[pc.id] == false ? FilledButton(onPressed: () => wake(pc), child: const Text('Turn on')) : const Icon(Icons.chevron_right),
@@ -812,8 +825,9 @@ class _AddPcPageState extends State<AddPcPage> {
 // ---------------------------------------------------------------- one PC
 
 class PcPage extends StatefulWidget {
-  const PcPage({super.key, required this.pc});
+  const PcPage({super.key, required this.pc, this.justWoken = false});
   final Pc pc;
+  final bool justWoken; // opened right after Turn on: wait for the PC to start
   @override
   State<PcPage> createState() => _PcPageState();
 }
@@ -826,6 +840,7 @@ class _PcPageState extends State<PcPage> {
   String? pendingAction; // the shutdown or restart counting down on the PC
   DateTime? pendingAt;
   DateTime? wakingUntil; // set after Turn on, so it cannot be spammed while the PC boots
+  bool announced = false; // said "is on" after waking
   bool canHibernate = true;
   String? nextTurnOn, turnOnError; // the PC's next scheduled turn-on, and why it cannot be set, if so
   bool wifi = false; // the PC is connected by Wi-Fi, which changes what it can be woken from
@@ -850,6 +865,7 @@ class _PcPageState extends State<PcPage> {
     SharedPreferences.getInstance().then((p) {
       if (mounted) setState(() => seenEvent = p.getString('seen_${pc.id}') ?? '');
     });
+    if (widget.justWoken) wakingUntil = DateTime.now().add(const Duration(seconds: 120));
     refresh();
     timer = Timer.periodic(const Duration(seconds: 3), (_) => refresh());
     ticker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -872,6 +888,10 @@ class _PcPageState extends State<PcPage> {
     try {
       final st = await Api.status(pc);
       if (mounted) {
+        if (wakingUntil != null && !announced) {
+          announced = true;
+          toast(context, '${pc.name} is on.'); // the wait is over: controls are ready
+        }
         setState(() {
           online = true;
           unpaired = false;
@@ -917,7 +937,10 @@ class _PcPageState extends State<PcPage> {
     try {
       final msg = await Api.turnOn(pc);
       if (!mounted) return;
-      setState(() => wakingUntil = DateTime.now().add(const Duration(seconds: 60)));
+      setState(() {
+        wakingUntil = DateTime.now().add(const Duration(seconds: 120));
+        announced = false;
+      });
       toast(context, msg);
     } catch (e) {
       if (mounted) toast(context, '$e');
@@ -1336,7 +1359,13 @@ class _PcPageState extends State<PcPage> {
     final on = online == true;
     return Scaffold(
       appBar: AppBar(
-        title: Text(pc.name),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(pc.name),
+            if (on) Text('Connected ${via(pc)}', style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
         backgroundColor: Colors.transparent,
         actions: [
           IconButton(
@@ -1723,7 +1752,7 @@ class _HomeVpnCardState extends State<HomeVpnCard> {
             const SizedBox(height: 8),
             if (has == true) ...[
               Text(
-                'Profile "${HomeVpn.profileName}" is on this phone, in Android\'s secure storage. When you open PC Power away from home, it connects to your home network by itself, and disconnects as soon as you close or leave the app. Only your home network goes through it.',
+                'Profile "${HomeVpn.profileName}" is on this phone, in Android\'s secure storage. When you open PC Power away from home, it connects to your home network by itself. If you leave or get home with the app open, it follows: on when you leave, off when you are back on your home Wi-Fi. It disconnects as soon as you close or leave the app. Only your home network goes through it.',
                 style: small,
               ),
               ValueListenableBuilder<String>(
@@ -1855,9 +1884,9 @@ class HelpPage extends StatelessWidget {
       [
         'The safest way to reach your PCs when you are away. Your router lets only your own phone in, with WireGuard encryption, and nothing else on your network is opened to the internet.',
         'On your router: turn on its WireGuard VPN server (choose "Local Network" access if it asks) and add one client for each phone. Download that client\'s .conf file on your PC.',
-        'On the PC: open PC Power, find "Home VPN for your phone", tap "Add a WireGuard profile" and pick the file. Then delete the downloaded file.',
+        'On the PC: PC Power notices the file in your Downloads and asks whether to add it. Say Yes: it keeps it encrypted and deletes the file. (Or use "Add a WireGuard profile" in the PC Power window.)',
         'On this phone: open PC Power while you are on your home Wi-Fi. It picks the profile up by itself.',
-        'After that, opening PC Power away from home connects the VPN by itself, and closing the app turns it off. Android asks once to allow the VPN connection: tap OK.',
+        'After that, opening PC Power away from home connects the VPN by itself, and closing the app turns it off. With the app open, it follows you: on when you leave home, off when you are back on your home Wi-Fi. Android asks once to allow the VPN connection: tap OK.',
         'Only your home network goes through the VPN. The rest of your phone\'s internet does not.',
         'Lost your phone? Delete its client on the router: the VPN stops working for it at once.',
       ],

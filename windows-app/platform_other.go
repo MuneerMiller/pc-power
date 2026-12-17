@@ -143,3 +143,10 @@ func testLan() *net.IPNet {
 	}
 	return n
 }
+
+// Test hooks for the Downloads watcher.
+func downloadsDir() string { return os.Getenv("PCPOWER_DOWNLOADS") }
+
+func confirmBox(text string) bool { return os.Getenv("PCPOWER_FAKE_CONFIRM") == "yes" }
+
+func infoBox(text string) { log.Printf("info box: %s", text) }

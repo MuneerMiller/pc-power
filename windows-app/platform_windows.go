@@ -577,3 +577,15 @@ func unseal(sealed []byte) ([]byte, error) {
 }
 
 func testLan() *net.IPNet { return nil }
+
+func downloadsDir() string {
+	p, err := windows.KnownFolderPath(windows.FOLDERID_Downloads, 0)
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
+func confirmBox(text string) bool { return askYesNo(text) }
+
+func infoBox(text string) { messageBox(text, false) }

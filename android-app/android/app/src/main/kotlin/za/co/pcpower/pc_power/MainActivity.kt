@@ -15,7 +15,10 @@ class MainActivity : FlutterFragmentActivity() {
         widgetRequest = intent?.getStringExtra(EXTRA_REQUEST)
     }
 
+    private var netWatch: NetWatch? = null
+
     override fun onDestroy() {
+        netWatch?.stop()
         // The app is being closed: never leave the home VPN running without it.
         if (isFinishing) HomeVpn.down(this, null)
         super.onDestroy()
@@ -34,12 +37,15 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pcpower/vpn").setMethodCallHandler { call, result ->
+        val vpnChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pcpower/vpn")
+        netWatch = NetWatch(this, vpnChannel).also { it.start() }
+        vpnChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "prepare" -> HomeVpn.prepare(this, result)
                 "up" -> HomeVpn.up(this, call.argument<String>("conf") ?: "", result)
                 "down" -> HomeVpn.down(this, result)
                 "state" -> HomeVpn.state(this, result)
+                "addresses" -> result.success(netWatch?.addresses() ?: emptyList<String>())
                 else -> result.notImplemented()
             }
         }

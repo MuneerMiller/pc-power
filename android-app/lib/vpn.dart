@@ -36,10 +36,14 @@ class HomeVpn {
   /// Name of the stored profile, or '' when there is none.
   static String profileName = '';
 
+  /// The home network (e.g. 192.168.10.0/24), from the profile: how the app knows it is at home.
+  static String homeLan = '';
+
   static Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     auto = p.getBool('home_vpn_auto') ?? true;
     profileName = p.getString('home_vpn_name') ?? '';
+    homeLan = p.getString('home_vpn_lan') ?? '';
     try {
       up = await _ch.invokeMethod<String>('state') == 'up';
     } catch (_) {}
@@ -72,7 +76,10 @@ class HomeVpn {
       if (p is! Map || '${p['conf']}'.isEmpty) return;
       await _secure.write(key: _key, value: '${p['conf']}');
       profileName = '${p['name']}';
-      await (await SharedPreferences.getInstance()).setString('home_vpn_name', profileName);
+      homeLan = lanFrom('${p['conf']}');
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('home_vpn_name', profileName);
+      await prefs.setString('home_vpn_lan', homeLan);
       status.value = 'ready';
     } catch (_) {
       // Older PC Power, no profile, or not at home: try again next time.
@@ -122,7 +129,73 @@ class HomeVpn {
     profileName = '';
     final p = await SharedPreferences.getInstance();
     await p.remove('home_vpn_name');
+    await p.remove('home_vpn_lan');
+    homeLan = '';
     status.value = '';
+  }
+
+  /// The home network from a profile's AllowedIPs: the route that is not the tunnel's own network.
+  static String lanFrom(String conf) {
+    final m = RegExp(r'^AllowedIPs\s*=\s*(.+)$', multiLine: true).firstMatch(conf);
+    final addr = RegExp(r'^Address\s*=\s*([\d.]+)', multiLine: true).firstMatch(conf)?.group(1) ?? '';
+    if (m == null) return '';
+    for (final r in m.group(1)!.split(',').map((e) => e.trim())) {
+      if (r.contains('/') && !inSubnet(addr, r) && r != '0.0.0.0/0') return r;
+    }
+    return '';
+  }
+
+  static int? _v4(String ip) {
+    final p = ip.split('.');
+    if (p.length != 4) return null;
+    var n = 0;
+    for (final x in p) {
+      final v = int.tryParse(x);
+      if (v == null || v < 0 || v > 255) return null;
+      n = (n << 8) | v;
+    }
+    return n;
+  }
+
+  /// Whether [ip] is inside [cidr] (IPv4).
+  static bool inSubnet(String ip, String cidr) {
+    final parts = cidr.split('/');
+    final a = _v4(ip.split('/').first), b = _v4(parts.first), bits = int.tryParse(parts.length > 1 ? parts[1] : '');
+    if (a == null || b == null || bits == null || bits < 0 || bits > 32) return false;
+    final mask = bits == 0 ? 0 : (0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF;
+    return (a & mask) == (b & mask);
+  }
+
+  /// True when the phone's real (non-VPN) network has an address in the home network.
+  static Future<bool?> onHomeNetwork() async {
+    if (homeLan.isEmpty) return null;
+    try {
+      final addrs = (await _ch.invokeMethod<List<dynamic>>('addresses')) ?? [];
+      return addrs.any((a) => inSubnet('$a', homeLan));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Timer? _debounce;
+
+  /// Listens for the phone's network changing (home Wi-Fi to mobile data and back) while the app is
+  /// open, and moves the VPN with it. [inForeground] stops it acting while the app is closed.
+  static void follow({required bool Function() inForeground, required Future<bool> Function() atHome, required void Function() changed}) {
+    _ch.setMethodCallHandler((call) async {
+      if (call.method != 'networkChanged') return;
+      _debounce?.cancel();
+      _debounce = Timer(const Duration(seconds: 2), () async {
+        if (!inForeground() || !auto) return;
+        final home = await onHomeNetwork();
+        if (up && home == true) {
+          await disconnect(); // back home: talk to the PCs directly
+        } else if (!up && home != true) {
+          await ensure(atHome); // left home: connect
+        }
+        changed();
+      });
+    });
   }
 
   /// A short status line for the screen.

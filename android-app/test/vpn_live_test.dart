@@ -26,6 +26,7 @@ void main() {
     await HomeVpn.fetchFrom(pc);
     expect(await HomeVpn.hasProfile, true);
     expect(HomeVpn.profileName, 'PC-Power-phone');
+    expect(HomeVpn.homeLan, '127.0.0.0/8');
     final conf = await const FlutterSecureStorage().read(key: 'home_vpn_conf');
     expect(conf, contains('PresharedKey'));
     expect(conf, contains('AllowedIPs = 10.10.0.0/24, 127.0.0.0/8'));

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pc_power/legal.dart';
 import 'package:pc_power/main.dart';
+import 'package:pc_power/vpn.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -58,5 +59,14 @@ void main() {
     Store.pcs = [];
     await Store.save();
     expect(prefs.getString('wake_target'), isNull);
+  });
+  test('home VPN knows the home network from the profile', () {
+    const conf = '[Interface]\nPrivateKey = x\nAddress = 10.10.0.2/32\n\n[Peer]\nAllowedIPs = 10.10.0.0/24, 192.168.10.0/24\n';
+    expect(HomeVpn.lanFrom(conf), '192.168.10.0/24');
+    expect(HomeVpn.inSubnet('192.168.10.134/24', '192.168.10.0/24'), true);
+    expect(HomeVpn.inSubnet('192.168.1.5', '192.168.10.0/24'), false);
+    expect(HomeVpn.inSubnet('10.120.3.4/30', '192.168.10.0/24'), false);
+    expect(HomeVpn.inSubnet('10.10.0.2', '10.10.0.0/24'), true);
+    expect(HomeVpn.inSubnet('bad', '192.168.10.0/24'), false);
   });
 }

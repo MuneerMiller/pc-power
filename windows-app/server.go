@@ -782,6 +782,7 @@ func portableMain(background bool) {
 	}
 	helperDir = dataDir
 	go helperLoop()
+	go watchDownloads()
 	if autostartGet() {
 		autostartSet(true)
 	}
