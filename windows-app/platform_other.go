@@ -3,9 +3,11 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"runtime"
@@ -123,3 +125,21 @@ func makeNetworkPrivate(int) error {
 }
 
 func osVersion() string { return runtime.GOOS + " (test build)" }
+
+// Test builds only: no DPAPI here, so the profile is merely tagged (the Windows build encrypts it).
+func seal(plain []byte) ([]byte, error) { return append([]byte("test:"), plain...), nil }
+func unseal(s []byte) ([]byte, error) {
+	if len(s) < 5 || string(s[:5]) != "test:" {
+		return nil, errors.New("not sealed")
+	}
+	return s[5:], nil
+}
+
+// testLan lets tests treat another network (e.g. loopback) as "this PC's own network".
+func testLan() *net.IPNet {
+	_, n, err := net.ParseCIDR(os.Getenv("PCPOWER_FAKE_LAN"))
+	if err != nil {
+		return nil
+	}
+	return n
+}

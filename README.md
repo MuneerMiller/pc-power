@@ -24,6 +24,7 @@ Android app that talk directly to each other: no account, no server, nothing col
 - **App lock:** fingerprint, face or screen lock before turning a PC off (and optionally to open the app).
 - **Pause all schedules**, **Sign out**, **Restart to BIOS settings**, and an **Off** button on the widget.
 - **Problem reports:** one tap collects what PC Power sees (no keys or codes) for the user to email.
+- **Home VPN:** add your router's WireGuard profile on the PC; the phone picks it up at home and then connects to your home network by itself whenever the app is opened away from home (split tunnel, off when the app closes).
 - **Guided setup:** the app checks the PC's wake settings, explains the BIOS and router steps, and can test the away-from-home route.
 
 | Windows app | Android app |

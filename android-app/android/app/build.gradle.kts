@@ -29,7 +29,7 @@ android {
         applicationId = "io.github.muneermiller.pcpower"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        minSdk = maxOf(24, flutter.minSdkVersion) // WireGuard library needs Android 7
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -70,4 +70,6 @@ flutter {
 dependencies {
     // AppCompat themes: the fingerprint prompt (app lock) needs them on older Android versions.
     implementation("androidx.appcompat:appcompat:1.7.0")
+    // Home VPN: WireGuard's official Android library (Apache-2.0)
+    implementation("com.wireguard.android:tunnel:1.0.20260102")
 }

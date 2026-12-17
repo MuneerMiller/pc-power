@@ -549,3 +549,31 @@ func osVersion() string {
 	}
 	return fmt.Sprintf("%s %s (build %s)", name, disp, build)
 }
+
+// seal and unseal encrypt with Windows DPAPI for the account PC Power runs as (SYSTEM for the installed
+// service): another user account on this PC cannot decrypt it, even if it can read the settings file.
+func seal(plain []byte) ([]byte, error) {
+	in := windows.DataBlob{Size: uint32(len(plain)), Data: &plain[0]}
+	var out windows.DataBlob
+	name, _ := windows.UTF16PtrFromString("PC Power home VPN")
+	if err := windows.CryptProtectData(&in, name, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out); err != nil {
+		return nil, err
+	}
+	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
+	return append([]byte(nil), unsafe.Slice(out.Data, out.Size)...), nil
+}
+
+func unseal(sealed []byte) ([]byte, error) {
+	if len(sealed) == 0 {
+		return nil, errors.New("empty")
+	}
+	in := windows.DataBlob{Size: uint32(len(sealed)), Data: &sealed[0]}
+	var out windows.DataBlob
+	if err := windows.CryptUnprotectData(&in, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out); err != nil {
+		return nil, err
+	}
+	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
+	return append([]byte(nil), unsafe.Slice(out.Data, out.Size)...), nil
+}
+
+func testLan() *net.IPNet { return nil }

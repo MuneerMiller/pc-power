@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'extras.dart';
+import 'vpn.dart';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -29,6 +30,14 @@ const allLabels = {...actionLabels, ...moreLabels};
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppLock.load(); // before the first frame, so a locked app never shows anything
+  await HomeVpn.load();
+  // Android libraries are not in Flutter's license list on their own: add WireGuard's here.
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'WireGuard for Android (tunnel library)',
+    ], 'Copyright © 2017-2025 WireGuard LLC. All Rights Reserved.\n\n${await rootBundle.loadString('assets/licenses/wireguard-android.txt')}');
+    yield LicenseEntryWithLineBreaks(['wireguard-go'], await rootBundle.loadString('assets/licenses/wireguard-go.txt'));
+  });
   runApp(const PcPowerApp());
 }
 
@@ -276,6 +285,7 @@ class Api {
   static Future<void> deleteSchedule(Pc pc, String id) => _call(pc, 'DELETE', '/api/schedules/$id');
   static Future<void> unpair(Pc pc) => _call(pc, 'POST', '/api/unpair');
   static Future<Map<String, dynamic>> report(Pc pc) => _call(pc, 'GET', '/api/report');
+  static Future<Map<String, dynamic>> vpnProfile(Pc pc) => _call(pc, 'GET', '/api/vpn', null, 'home');
   static Future<String> setTimer(Pc pc, String action, int minutes) async => (await _call(pc, 'POST', '/api/timer', {'action': action, 'minutes': minutes}))['message'] ?? 'Timer set.';
   static Future<void> cancelTimer(Pc pc) => _call(pc, 'DELETE', '/api/timer');
   static Future<void> automation(Pc pc, Map<String, dynamic> change) => _call(pc, 'PUT', '/api/automation', change);
@@ -346,6 +356,8 @@ class Api {
       if (!outsideOnly) ('255.255.255.255', 9),
       if (!outsideOnly && pc.broadcast.isNotEmpty) (pc.broadcast, 9),
       if (pc.wanHost.trim().isNotEmpty) (pc.wanHost.trim(), pc.wanPort),
+      // Over the home VPN the router forwards a packet straight to the PC's own address.
+      if (HomeVpn.up && pc.host.isNotEmpty) (pc.host, 9),
     };
     if (targets.isEmpty) throw ApiError('Enter your public address first.');
     final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
@@ -420,26 +432,54 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    Future.wait([Store.load(), Groups.load()]).then((_) {
+    Future.wait([Store.load(), Groups.load()]).then((_) async {
       if (!mounted) return;
       Groups.tidy();
       setState(() => loaded = true);
+      await HomeVpn.ensure(atHome); // away from home: connect to the home VPN before anything else
       check();
-      handleWidgetRequest(context); // opened from the widget's Off button
+      if (mounted) handleWidgetRequest(context); // opened from the widget's Off button
     });
     timer = Timer.periodic(const Duration(seconds: 5), (_) => check());
   }
 
+  Timer? vpnOff;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.resumed && loaded) handleWidgetRequest(context);
+    if (s == AppLifecycleState.paused || s == AppLifecycleState.detached) {
+      // The app was closed or left: turn the home VPN off. The short wait only covers Android's own
+      // one-time "allow VPN connection" prompt, which briefly puts the app in the background.
+      vpnOff?.cancel();
+      if (s == AppLifecycleState.detached) {
+        HomeVpn.disconnect();
+      } else {
+        vpnOff = Timer(const Duration(seconds: 3), () {
+          if (!HomeVpn.prompting) HomeVpn.disconnect();
+        });
+      }
+    }
+    if (s == AppLifecycleState.resumed && loaded) {
+      vpnOff?.cancel();
+      HomeVpn.ensure(atHome).then((_) => check());
+      handleWidgetRequest(context);
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
+    vpnOff?.cancel();
     super.dispose();
+  }
+
+  /// True when a paired PC answers on its home address without the VPN: the phone is at home.
+  Future<bool> atHome() async {
+    final pcs = Store.pcs.where((p) => !p.needsPairing).toList();
+    if (pcs.isEmpty) return true; // nothing to reach
+    final tries = [for (final pc in pcs) Api.status(pc, via: 'home').then((_) => true).timeout(const Duration(milliseconds: 2500)).catchError((_) => false)];
+    return (await Future.wait(tries)).any((ok) => ok);
   }
 
   Future<void> check() async {
@@ -456,6 +496,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ..name = name;
               Store.save();
             }
+            if (!HomeVpn.up && !pc.viaRemote) HomeVpn.fetchFrom(pc); // at home: pick up this phone's VPN profile once
             if (mounted) setState(() => online[pc.id] = true);
           })
           .catchError((_) {
@@ -500,6 +541,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           setState(() {});
           check();
         },
+      ),
+      bottomNavigationBar: ValueListenableBuilder<String>(
+        valueListenable: HomeVpn.status,
+        builder: (context, st, _) => st.isEmpty
+            ? const SizedBox.shrink()
+            : InkWell(
+                onTap: st == 'denied' || (st != 'up' && st != 'connecting' && st != 'ready') ? () => HomeVpn.ensure(() async => false).then((_) => check()) : null,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  child: Row(
+                    children: [
+                      Icon(st == 'up' ? Icons.vpn_lock : Icons.vpn_key_outlined, size: 18, color: st == 'up' ? accent : Colors.grey),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(HomeVpn.describe(st), style: Theme.of(context).textTheme.bodySmall)),
+                    ],
+                  ),
+                ),
+              ),
       ),
       body: !loaded
           ? const Center(child: CircularProgressIndicator())
@@ -1629,6 +1688,76 @@ class CantFindHelp extends StatelessWidget {
   }
 }
 
+/// Home VPN status and settings, on the "Away from home" page.
+class HomeVpnCard extends StatefulWidget {
+  const HomeVpnCard({super.key});
+  @override
+  State<HomeVpnCard> createState() => _HomeVpnCardState();
+}
+
+class _HomeVpnCardState extends State<HomeVpnCard> {
+  bool? has;
+
+  @override
+  void initState() {
+    super.initState();
+    HomeVpn.hasProfile.then((v) => mounted ? setState(() => has = v) : null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.vpn_lock, color: accent),
+                const SizedBox(width: 10),
+                Expanded(child: Text('Home VPN (recommended)', style: Theme.of(context).textTheme.titleMedium)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (has == true) ...[
+              Text(
+                'Profile "${HomeVpn.profileName}" is on this phone, in Android\'s secure storage. When you open PC Power away from home, it connects to your home network by itself, and disconnects as soon as you close or leave the app. Only your home network goes through it.',
+                style: small,
+              ),
+              ValueListenableBuilder<String>(
+                valueListenable: HomeVpn.status,
+                builder: (_, st, _) => st.isEmpty ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(top: 6), child: Text(HomeVpn.describe(st))),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Connect by itself when I am away'),
+                value: HomeVpn.auto,
+                onChanged: (v) async {
+                  await HomeVpn.setAuto(v);
+                  setState(() {});
+                },
+              ),
+              TextButton(
+                onPressed: () async {
+                  await HomeVpn.forget();
+                  setState(() => has = false);
+                },
+                child: const Text('Remove the profile from this phone'),
+              ),
+            ] else
+              Text(
+                'The safest way to reach your PCs from anywhere: your router lets only your own phone in, with WireGuard encryption, and no other port is opened. To set it up: on your router, turn on its WireGuard VPN server and add a client for this phone. Download that client\'s .conf file on your PC and add it in the PC Power window under "Home VPN for your phone". Then open PC Power here while you are on your home Wi-Fi: the phone picks the profile up by itself.',
+                style: small,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 // ---------------------------------------------------------------- help
 
 class HelpPage extends StatelessWidget {
@@ -1719,6 +1848,18 @@ class HelpPage extends StatelessWidget {
         'Quick tile: swipe down twice from the top of the screen, tap the pencil (Edit), and drag "Turn on PC" into your tiles.',
         'With more than one PC, open the PC you want, tap the gear icon and switch on "Home-screen widget turns on this PC".',
         'More than one PC at home? When you press Turn on, the app also asks any other paired PC that is on to send the wake signal. That works even when your phone is away from home, as long as it can reach that other PC.',
+      ],
+    ),
+    (
+      'Home VPN: use PC Power from anywhere',
+      [
+        'The safest way to reach your PCs when you are away. Your router lets only your own phone in, with WireGuard encryption, and nothing else on your network is opened to the internet.',
+        'On your router: turn on its WireGuard VPN server (choose "Local Network" access if it asks) and add one client for each phone. Download that client\'s .conf file on your PC.',
+        'On the PC: open PC Power, find "Home VPN for your phone", tap "Add a WireGuard profile" and pick the file. Then delete the downloaded file.',
+        'On this phone: open PC Power while you are on your home Wi-Fi. It picks the profile up by itself.',
+        'After that, opening PC Power away from home connects the VPN by itself, and closing the app turns it off. Android asks once to allow the VPN connection: tap OK.',
+        'Only your home network goes through the VPN. The rest of your phone\'s internet does not.',
+        'Lost your phone? Delete its client on the router: the VPN stops working for it at once.',
       ],
     ),
     (
@@ -1968,6 +2109,11 @@ class _AwayPageState extends State<AwayPage> {
                 'Schedules already run wherever you are. These steps are only for turning ${pc.name} on, or controlling it, when your phone is not on the home network. You set this up once, on your router.',
                 style: small,
               ),
+            ),
+            const HomeVpnCard(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+              child: Text('Without a home VPN (opening ports on the router instead):', style: Theme.of(context).textTheme.titleSmall),
             ),
             step('1. Check your connection can be reached', [
               line('Log in to your router and find its internet (WAN) address.'),

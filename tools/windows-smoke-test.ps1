@@ -121,6 +121,22 @@ $cfg = Get-Content "$data\config.json" -Raw | ConvertFrom-Json
 Check 'problem report made' ($rep -match 'PC Power problem report' -and $rep -match 'Windows')
 Check 'problem report holds no keys' (-not $rep.Contains($key) -and -not ($cfg.token -and $rep.Contains($cfg.token)))
 
+# 2.8: home VPN profile, kept encrypted with DPAPI
+function B64Key { [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 } | ForEach-Object { [byte]$_ })) }
+$priv = B64Key
+$conf = "[Interface]`nPrivateKey = $priv`nAddress = 10.10.0.2/32`nDNS = 1.1.1.1`n`n[Peer]`nPublicKey = $(B64Key)`nPresharedKey = $(B64Key)`nEndpoint = 203.0.113.7:47913`nAllowedIPs = 0.0.0.0/0`n"
+$r = Api Post '/api/local/vpn' @{ name = 'Test phone'; conf = $conf }
+Check 'VPN profile added' ($r.ok)
+$bad = $false
+try { Api Post '/api/local/vpn' @{ name = 'x'; conf = 'not a profile' } | Out-Null } catch { $bad = $true }
+Check 'invalid VPN profile refused' $bad
+$v = Api Get '/api/local/vpn'
+Check 'VPN profile listed' ($v.profiles.Count -eq 1 -and $v.profiles[0].endpoint -eq '203.0.113.7:47913')
+Info 'home network seen by PC Power' $v.lan
+Check 'VPN private key not stored in the clear' (-not (Get-Content "$data\config.json" -Raw).Contains($priv))
+$r = Api Delete ('/api/local/vpn/' + $v.profiles[0].id)
+Check 'VPN profile removed' ($r.ok)
+
 "--- service log"
 Get-Content "$data\pcpower.log" -Tail 25 | ForEach-Object { "      $_" }
 

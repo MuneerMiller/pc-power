@@ -11,7 +11,7 @@ import (
 )
 
 // appVersion is the version shown in Installed apps and in problem reports.
-const appVersion = "2.7.0"
+const appVersion = "2.8.0"
 
 // problemReport describes this PC's setup for whoever helps the user. It holds no access keys, pairing
 // codes, phone names or public addresses: only what is needed to see why something does not work.

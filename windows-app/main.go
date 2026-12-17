@@ -58,20 +58,21 @@ type Device struct {
 }
 
 type Config struct {
-	Token     string     `json:"token"` // the pairing code shown in the window; used once per phone
-	Name      string     `json:"name"`
-	Port      int        `json:"port"`          // encrypted port phones connect to
-	LocalPort int        `json:"localPort"`     // this PC's own window, reachable from this PC only
-	LanOnly   *bool      `json:"lanOnly"`       // refuse phones that are not on a private network
-	Accepted  string     `json:"acceptedTerms"` // version of the Terms and Privacy Policy the user agreed to
-	Devices   []Device   `json:"devices"`
-	Schedules []Schedule `json:"schedules"`
-	Idle      IdleRule   `json:"idle"`             // turn off after nobody has used the PC for a while
-	Timer     *TimerT    `json:"timer"`            // one-off "turn off in N minutes"
-	SkipDates []string   `json:"skipDates"`        // days off: repeating schedules do not run
-	Paused    bool       `json:"paused,omitempty"` // every schedule (off and on) is paused
-	Events    []Event    `json:"events"`           // activity log, newest last
-	DryRun    bool       `json:"dryRun"`           // testing: log power actions instead of doing them
+	Token     string       `json:"token"` // the pairing code shown in the window; used once per phone
+	Name      string       `json:"name"`
+	Port      int          `json:"port"`          // encrypted port phones connect to
+	LocalPort int          `json:"localPort"`     // this PC's own window, reachable from this PC only
+	LanOnly   *bool        `json:"lanOnly"`       // refuse phones that are not on a private network
+	Accepted  string       `json:"acceptedTerms"` // version of the Terms and Privacy Policy the user agreed to
+	Devices   []Device     `json:"devices"`
+	Schedules []Schedule   `json:"schedules"`
+	Idle      IdleRule     `json:"idle"`             // turn off after nobody has used the PC for a while
+	Timer     *TimerT      `json:"timer"`            // one-off "turn off in N minutes"
+	SkipDates []string     `json:"skipDates"`        // days off: repeating schedules do not run
+	Paused    bool         `json:"paused,omitempty"` // every schedule (off and on) is paused
+	Events    []Event      `json:"events"`           // activity log, newest last
+	Vpn       []VpnProfile `json:"vpn,omitempty"`    // home VPN profiles for phones (encrypted)
+	DryRun    bool         `json:"dryRun"`           // testing: log power actions instead of doing them
 }
 
 var (

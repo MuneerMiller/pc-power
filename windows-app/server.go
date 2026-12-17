@@ -247,11 +247,19 @@ func phone(h http.HandlerFunc) http.HandlerFunc {
 			fail(w, http.StatusUnauthorized, "This phone is not paired with this PC. Pair it again.")
 			return
 		}
-		h(w, r.WithContext(context.WithValue(r.Context(), whoKey{}, name)))
+		ctx := context.WithValue(r.Context(), whoKey{}, name)
+		h(w, r.WithContext(context.WithValue(ctx, idKey{}, id)))
 	}
 }
 
 type whoKey struct{}
+type idKey struct{}
+
+// phoneID is the paired phone's device ID ("" for this PC's own window).
+func phoneID(r *http.Request) string {
+	id, _ := r.Context().Value(idKey{}).(string)
+	return id
+}
 
 // who names the requester for the activity log: a paired phone's name, or "this PC".
 func who(r *http.Request) string {
@@ -500,6 +508,7 @@ func phoneRoutes() http.Handler {
 		reply(w, 200, map[string]any{"app": "pcpower", "name": name, "pairing": 1})
 	})
 	// The phone tells the PC to forget it.
+	m.HandleFunc("GET /api/vpn", phone(hPhoneVpn))
 	m.HandleFunc("POST /api/unpair", phone(func(w http.ResponseWriter, r *http.Request) {
 		h := tokenHash(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		mu.Lock()
@@ -552,6 +561,9 @@ func localRoutes() http.Handler {
 		reply(w, 200, map[string]bool{"ok": true})
 		go func() { time.Sleep(700 * time.Millisecond); os.Exit(0) }() // free the ports for the service
 	}))
+	m.HandleFunc("GET /api/local/vpn", local(hLocalVpnList))
+	m.HandleFunc("POST /api/local/vpn", local(hLocalVpnAdd))
+	m.HandleFunc("DELETE /api/local/vpn/{id}", local(hLocalVpnDelete))
 	m.HandleFunc("GET /api/local", local(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		devs := make([]map[string]any, 0, len(cfg.Devices))
@@ -593,7 +605,7 @@ func localRoutes() http.Handler {
 			fail(w, 500, err.Error())
 			return
 		}
-		addEvent("Network settings fixed from the PC Power window ("+b.Fix+")", "")
+		addEvent("network", "Network settings fixed from the PC Power window ("+b.Fix+")")
 		reply(w, 200, map[string]any{"ok": true, "message": "Done. Search for the PC again on your phone."})
 	}))
 	m.HandleFunc("PATCH /api/local", local(func(w http.ResponseWriter, r *http.Request) {

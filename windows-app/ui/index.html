@@ -145,6 +145,16 @@
   </div>
 
   <div class="card">
+    <h2>Home VPN for your phone</h2>
+    <p style="margin:0 0 10px">With a home VPN, PC Power on your phone connects to your home network by itself when you are away, so everything works from anywhere. Nothing on your router has to be opened to the internet except the VPN.</p>
+    <div id="vpnList"></div>
+    <div class="row" style="margin-top:8px">
+      <label class="primary" style="cursor:pointer;display:inline-block;padding:8px 14px;border-radius:8px;background:var(--accent);color:#08110c;font-weight:600">Add a WireGuard profile…<input type="file" id="vpnFile" accept=".conf,text/plain" hidden></label>
+    </div>
+    <div class="hint" style="margin-top:8px">On your router, turn on its WireGuard VPN server, add one client per phone, and download that client's .conf file. Add it here, then open PC Power on the phone while it is on your home Wi-Fi: the phone picks the profile up by itself, over the encrypted connection, and never over the internet. Delete the downloaded file afterwards. Each profile goes to one phone only.</div>
+  </div>
+
+  <div class="card">
     <h2>Something not working?</h2>
     <p style="margin:0 0 10px">Make a problem report: what PC Power sees on this PC (versions, network, wake settings, recent log). It has no passwords, keys or codes. Nothing is sent unless you send it.</p>
     <button id="reportMake">Make a problem report</button>
@@ -268,6 +278,7 @@ async function refresh() {
     $('#sub').textContent = st.name + (st.turnOn && st.turnOn.next ? ' · turns on ' + st.turnOn.next : '');
     nextTurnOn = (st.turnOn && st.turnOn.next) || ''; turnOnError = (st.turnOn && st.turnOn.error) || '';
     pend = st.pending; pendAt = pend ? Date.now() + pend.seconds * 1000 : 0; showPending();
+    refreshVpn();
     const net = loc.network || {};
     $('#netCard').hidden = !net.problem;
     if (net.problem === 'public') {
@@ -350,6 +361,10 @@ document.addEventListener('click', async e => {
       await api('GET', '/api/local?fresh=1').catch(() => {});
       setTimeout(refresh, 1500);
     }
+    else if (b.dataset.vpndel) {
+      if (!confirm('Remove this VPN profile from this PC?\n\nA phone that already has it keeps it. To cut that phone off, also delete its client on your router.')) return;
+      const r = await api('DELETE', '/api/local/vpn/' + b.dataset.vpndel); toast(r.message); refreshVpn();
+    }
     else if (b.id === 'reportMake') {
       const r = await api('GET', '/api/report');
       $('#reportText').value = r.report; $('#reportBox').hidden = false;
@@ -428,6 +443,25 @@ $('#agree').addEventListener('click', async () => {
   catch (err) { toast(err.message, true); }
 });
 $('#disagree').addEventListener('click', async () => { try { await api('POST', '/api/local/quit'); } catch (e) {} document.body.innerHTML = '<main><p>PC Power has been closed. You can close this window.</p></main>'; });
+let vpnShown = '';
+async function refreshVpn() {
+  try {
+    const v = await api('GET', '/api/local/vpn');
+    const html = v.profiles.length ? v.profiles.map(p => `<div class="sched"><div class="what">${esc(p.name)} <span class="hint">· router ${esc(p.endpoint)} · ${p.phone ? 'on ' + esc(p.phone) : 'waiting for a phone at home'}</span></div><button class="link danger" data-vpndel="${esc(p.id)}">Remove</button></div>`).join('')
+      : '<div class="hint">No VPN profile yet.</div>';
+    if (html !== vpnShown) { $('#vpnList').innerHTML = html; vpnShown = html; }
+  } catch (e) {}
+}
+$('#vpnFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  if (f.size > 8000) { toast('That file is too big to be a WireGuard profile.', true); return; }
+  try {
+    const conf = await f.text();
+    const r = await api('POST', '/api/local/vpn', { name: f.name.replace(/\.conf$/i, ''), conf });
+    toast(r.message); refreshVpn();
+  } catch (err) { toast(err.message, true); }
+});
 $('#paused').addEventListener('change', async e => {
   try { await api('PUT', '/api/automation', { paused: e.target.checked }); toast(e.target.checked ? 'All schedules paused.' : 'Schedules running again.'); refresh(); }
   catch (err) { toast(err.message, true); }

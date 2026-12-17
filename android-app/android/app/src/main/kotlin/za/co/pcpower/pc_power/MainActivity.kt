@@ -15,13 +15,34 @@ class MainActivity : FlutterFragmentActivity() {
         widgetRequest = intent?.getStringExtra(EXTRA_REQUEST)
     }
 
+    override fun onDestroy() {
+        // The app is being closed: never leave the home VPN running without it.
+        if (isFinishing) HomeVpn.down(this, null)
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_REQUEST)?.let { widgetRequest = it }
     }
 
+    @Deprecated("Activity result API kept for VpnService.prepare")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == HomeVpn.REQUEST_PERMISSION) HomeVpn.onPermissionResult(resultCode == RESULT_OK)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pcpower/vpn").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "prepare" -> HomeVpn.prepare(this, result)
+                "up" -> HomeVpn.up(this, call.argument<String>("conf") ?: "", result)
+                "down" -> HomeVpn.down(this, result)
+                "state" -> HomeVpn.state(this, result)
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pcpower/widget").setMethodCallHandler { call, result ->
             when (call.method) {
                 // The app tells the widget when the chosen PC changed, so its label stays right.
