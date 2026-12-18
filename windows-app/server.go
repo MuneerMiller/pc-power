@@ -36,6 +36,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -323,7 +324,46 @@ func status() map[string]any {
 	}
 	return map[string]any{"app": "pcpower", "version": 9, "name": cfg.Name, "ip": ip, "mac": mac, "broadcast": bc, "port": cfg.Port,
 		"time": time.Now().Format("15:04"), "schedules": cfg.Schedules, "pending": pend, "canHibernate": hib, "connection": conn, "wakeTest": wakeTestStatus(), "turnOn": wakeInfo(),
-		"activity": activity, "timer": timer, "waiting": wait, "idle": cfg.Idle, "skipDates": cfg.SkipDates, "events": events, "paused": cfg.Paused, "appVersion": appVersion}
+		"activity": activity, "timer": timer, "waiting": wait, "idle": cfg.Idle, "skipDates": cfg.SkipDates, "events": events, "paused": cfg.Paused, "appVersion": appVersion, "uptimeMinutes": int(uptime().Minutes()), "next": nextScheduled(time.Now())}
+}
+
+// nextScheduled is the soonest enabled schedule, skipping days off, for the tray and the window.
+// Must be called with mu held. Nil when nothing is scheduled.
+func nextScheduled(now time.Time) any {
+	var best time.Time
+	var bestS Schedule
+	for _, sc := range cfg.Schedules {
+		if !sc.Enabled {
+			continue
+		}
+		from := now
+		for i := 0; i < 15; i++ {
+			t := nextOccurrence(sc, from)
+			if t.IsZero() {
+				break
+			}
+			if len(sc.Days) > 0 && slices.Contains(cfg.SkipDates, t.Format("2006-01-02")) {
+				from = t
+				continue
+			}
+			if best.IsZero() || t.Before(best) {
+				best, bestS = t, sc
+			}
+			break
+		}
+	}
+	if best.IsZero() {
+		return nil
+	}
+	day := best.Format("Mon")
+	y, m, d := now.Date()
+	switch {
+	case best.Year() == y && best.Month() == m && best.Day() == d:
+		day = "today"
+	case best.Sub(time.Date(y, m, d, 0, 0, 0, 0, now.Location())) < 48*time.Hour:
+		day = "tomorrow"
+	}
+	return map[string]any{"action": bestS.Action, "day": day, "time": best.Format("15:04"), "paused": cfg.Paused}
 }
 
 func hStatus(w http.ResponseWriter, r *http.Request) { reply(w, 200, status()) }

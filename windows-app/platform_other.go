@@ -150,3 +150,13 @@ func downloadsDir() string { return os.Getenv("PCPOWER_DOWNLOADS") }
 func confirmBox(text string) bool { return os.Getenv("PCPOWER_FAKE_CONFIRM") == "yes" }
 
 func infoBox(text string) { log.Printf("info box: %s", text) }
+
+func uptime() time.Duration {
+	b, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return 0
+	}
+	var s float64
+	fmt.Sscan(string(b), &s)
+	return time.Duration(s * float64(time.Second))
+}

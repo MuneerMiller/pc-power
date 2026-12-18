@@ -111,7 +111,7 @@ func openWindow(url string) {
 	for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles")} {
 		edge := filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe")
 		if _, err := os.Stat(edge); base != "" && err == nil {
-			if exec.Command(edge, "--app="+url, "--window-size=480,860").Start() == nil {
+			if exec.Command(edge, "--app="+url, "--window-size=1040,760").Start() == nil {
 				return
 			}
 		}
@@ -119,32 +119,187 @@ func openWindow(url string) {
 	hidden("rundll32", "url.dll,FileProtocolHandler", url).Start()
 }
 
+var trayWords = map[string]string{"shutdown": "Shut down", "restart": "Restart", "sleep": "Sleep", "hibernate": "Hibernate", "wake": "Turn on", "bios": "Restart to BIOS", "signout": "Sign out"}
+
+// runTray shows the tray icon. Left-click opens the window; the menu shows what the PC is doing
+// and has the everyday actions, so most things need no window at all.
 func runTray() {
 	systray.Run(func() {
 		systray.SetIcon(iconICO)
 		systray.SetTitle("PC Power")
 		systray.SetTooltip("PC Power")
-		open := systray.AddMenuItem("Open PC Power", "Schedules, power and phone pairing")
-		cancel := systray.AddMenuItem("Cancel pending shutdown", "Stops a shutdown or restart that is counting down")
+
+		state := systray.AddMenuItem("PC Power", "")
+		state.Disable()
+		next := systray.AddMenuItem("", "")
+		next.Disable()
+		next.Hide()
+		cancel := systray.AddMenuItem("Cancel the countdown", "Stops the shut down or restart that is counting down")
+		cancel.Hide()
+		cancelTimer := systray.AddMenuItem("Cancel the timer", "Stops the turn-off timer")
+		cancelTimer.Hide()
 		systray.AddSeparator()
+
+		shut := systray.AddMenuItem("Shut down", "Shuts down after 60 seconds, so you can still cancel")
+		restart := systray.AddMenuItem("Restart", "Restarts after 60 seconds, so you can still cancel")
+		sleep := systray.AddMenuItem("Sleep", "Sleeps straight away")
+		lock := systray.AddMenuItem("Lock", "Locks this PC")
+		screen := systray.AddMenuItem("Turn screen off", "Turns the screen off; move the mouse to wake it")
+
+		timer := systray.AddMenuItem("Turn off in", "Shuts this PC down after a while")
+		mins := []int{15, 30, 60, 120}
+		names := []string{"15 minutes", "30 minutes", "1 hour", "2 hours"}
+		var timerItems []*systray.MenuItem
+		for _, n := range names {
+			timerItems = append(timerItems, timer.AddSubMenuItem(n, ""))
+		}
+		systray.AddSeparator()
+		pause := systray.AddMenuItemCheckbox("Pause all schedules", "Nothing turns this PC off or on until you untick this", false)
+		systray.AddSeparator()
+		open := systray.AddMenuItem("Open PC Power", "Schedules, phones and settings")
 		quitTip := "Stop PC Power (schedules will not run)"
 		if trayOnly {
 			quitTip = "Hide the tray icon. PC Power keeps running in the background."
 		}
 		quit := systray.AddMenuItem("Quit", quitTip)
+
+		systray.SetOnTapped(func() { openWindow(windowURL(helperDir)) })
+
+		refresh := make(chan struct{}, 1)
+		kick := func() {
+			select {
+			case refresh <- struct{}{}:
+			default:
+			}
+		}
+		power := func(action string) {
+			if _, err := localCall("POST", "/api/power", map[string]string{"action": action}); err != nil {
+				infoBox(err.Error())
+			}
+			kick()
+		}
+		confirmed := func(action string) {
+			if confirmBox(trayWords[action] + " this PC?\n\nIt waits 60 seconds first, so you can still cancel. Save your work.") {
+				power(action)
+			}
+		}
+
+		// Keep the menu and tooltip in step with the PC.
+		go func() {
+			t := time.NewTicker(3 * time.Second)
+			defer t.Stop()
+			for {
+				st, err := localCall("GET", "/api/status", nil)
+				if err != nil {
+					state.SetTitle("PC Power is not responding")
+					systray.SetTooltip("PC Power is not responding")
+				} else {
+					trayShow(st, state, next, cancel, cancelTimer, pause)
+				}
+				select {
+				case <-t.C:
+				case <-refresh:
+					time.Sleep(300 * time.Millisecond)
+				}
+			}
+		}()
+
 		go func() {
 			for {
 				select {
 				case <-open.ClickedCh:
 					openWindow(windowURL(helperDir))
 				case <-cancel.ClickedCh:
-					localCall("POST", "/api/power", map[string]string{"action": "cancel"})
+					power("cancel")
+				case <-cancelTimer.ClickedCh:
+					localCall("DELETE", "/api/timer", nil)
+					kick()
+				case <-shut.ClickedCh:
+					confirmed("shutdown")
+				case <-restart.ClickedCh:
+					confirmed("restart")
+				case <-sleep.ClickedCh:
+					power("sleep")
+				case <-lock.ClickedCh:
+					power("lock")
+				case <-screen.ClickedCh:
+					power("displayoff")
+				case <-pause.ClickedCh:
+					on := !pause.Checked()
+					if _, err := localCall("PUT", "/api/automation", map[string]any{"paused": on}); err != nil {
+						infoBox(err.Error())
+					}
+					kick()
 				case <-quit.ClickedCh:
 					systray.Quit()
 				}
 			}
 		}()
+		for i, it := range timerItems {
+			go func(it *systray.MenuItem, m int) {
+				for range it.ClickedCh {
+					if _, err := localCall("POST", "/api/timer", map[string]any{"action": "shutdown", "minutes": m}); err != nil {
+						infoBox(err.Error())
+					}
+					kick()
+				}
+			}(it, mins[i])
+		}
 	}, func() { os.Exit(0) })
+}
+
+// trayShow turns /api/status into the menu's status lines and the hover text.
+func trayShow(st map[string]any, state, next, cancel, cancelTimer, pause *systray.MenuItem) {
+	name, _ := st["name"].(string)
+	line := name + " is on"
+	tip := line
+	if p, ok := st["pending"].(map[string]any); ok {
+		a, _ := p["action"].(string)
+		sec, _ := p["seconds"].(float64)
+		line = fmt.Sprintf("%s in %d:%02d", trayWords[a], int(sec)/60, int(sec)%60)
+		tip = name + ": " + line
+		cancel.SetTitle("Cancel " + strings.ToLower(trayWords[a]))
+		cancel.Show()
+	} else {
+		cancel.Hide()
+	}
+	if tm, ok := st["timer"].(map[string]any); ok {
+		a, _ := tm["action"].(string)
+		at, _ := tm["at"].(string)
+		cancelTimer.SetTitle("Cancel timer (" + strings.ToLower(trayWords[a]) + " at " + at + ")")
+		cancelTimer.Show()
+		tip += "\n" + trayWords[a] + " at " + at
+	} else {
+		cancelTimer.Hide()
+	}
+	state.SetTitle(line)
+	paused, _ := st["paused"].(bool)
+	if paused {
+		pause.Check()
+	} else {
+		pause.Uncheck()
+	}
+	if n, ok := st["next"].(map[string]any); ok {
+		a, _ := n["action"].(string)
+		day, _ := n["day"].(string)
+		t, _ := n["time"].(string)
+		s := "Next: " + strings.ToLower(trayWords[a]) + ", " + day + " at " + t
+		if paused {
+			s += " (paused)"
+		}
+		next.SetTitle(s)
+		next.Show()
+		tip += "\n" + s
+	} else if paused {
+		next.SetTitle("Schedules are paused")
+		next.Show()
+	} else {
+		next.Hide()
+	}
+	if r := []rune(tip); len(r) > 120 { // Windows keeps 127 characters of hover text
+		tip = string(r[:120])
+	}
+	systray.SetTooltip(tip)
 }
 
 // encodePS packs a script for powershell -EncodedCommand, which avoids every quoting problem.
@@ -589,3 +744,11 @@ func downloadsDir() string {
 func confirmBox(text string) bool { return askYesNo(text) }
 
 func infoBox(text string) { messageBox(text, false) }
+
+// uptime is how long Windows has been running since it last started or woke from hibernation.
+var procGetTickCount64 = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetTickCount64")
+
+func uptime() time.Duration {
+	ms, _, _ := procGetTickCount64.Call()
+	return time.Duration(ms) * time.Millisecond
+}
