@@ -700,6 +700,9 @@ func localRoutes() http.Handler {
 	m.HandleFunc("GET /api/local/wol", local(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, wolCheck(r.URL.Query().Get("fresh") == "1"))
 	}))
+	m.HandleFunc("GET /api/local/router", local(hLocalRouter))
+	m.HandleFunc("GET /api/local/board", local(hBoard))
+	m.HandleFunc("GET /api/local/pair-qr.png", local(hPairQR))
 	m.HandleFunc("POST /api/local/wol/fix", local(func(w http.ResponseWriter, r *http.Request) {
 		if err := wolFix(); err != nil {
 			fail(w, 500, "Could not start the fix: "+err.Error())

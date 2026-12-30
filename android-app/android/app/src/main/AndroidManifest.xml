@@ -29,6 +29,13 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- The QR code in PC Power on the PC: opens the app with that PC filled in. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="muneermiller.github.io" android:pathPrefix="/pc-power/pair" />
+            </intent-filter>
         </activity>
         <!-- Turn a PC on without opening the app: home-screen widget and quick settings tile. -->
         <receiver android:name=".WakeReceiver" android:exported="false" />

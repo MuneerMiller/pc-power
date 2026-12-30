@@ -96,6 +96,16 @@ $w = Api Get '/api/local/wol?fresh=1'
 Check 'wake settings can be read' ($w.supported -and -not $w.error)
 Info 'wake settings' ($w | ConvertTo-Json -Compress -Depth 5)
 
+# Easy setup: router check, motherboard maker, pairing QR code
+$rt = Api Get '/api/local/router?fresh=1'
+Check 'router check finds the default gateway' ([bool]$rt.gateway)
+Info 'router' ($rt | ConvertTo-Json -Compress -Depth 4)
+$bd = Api Get '/api/local/board'
+Check 'motherboard maker can be read' ($bd.maker -ne $null)
+Info 'board' ($bd | ConvertTo-Json -Compress)
+$qr = Invoke-WebRequest "$base/api/local/pair-qr.png" -Headers $h -UseBasicParsing
+Check 'pairing QR code is a PNG' ($qr.StatusCode -eq 200 -and $qr.Headers['Content-Type'] -eq 'image/png' -and $qr.RawContentLength -gt 200)
+
 # Timer, idle rule, days off, wake relay
 $r = Api Post '/api/timer' @{ action = 'sleep'; minutes = 30 }
 Check 'timer set' ($r.message -match '30 minutes')

@@ -207,7 +207,7 @@ def lic(path):
 modcache = subprocess.run(["go", "env", "GOMODCACHE"], capture_output=True, text=True, cwd="windows-app").stdout.strip()
 goroot = subprocess.run(["go", "env", "GOROOT"], capture_output=True, text=True, cwd="windows-app").stdout.strip()
 mods = subprocess.run(["go", "list", "-m", "-f", "{{.Path}} {{.Version}} {{.Dir}}", "all"], capture_output=True, text=True, cwd="windows-app", env={**os.environ, "GOOS": "windows"}).stdout.splitlines()
-shipped = {"fyne.io/systray", "golang.org/x/sys"}   # what is actually compiled into PCPower.exe
+shipped = {"fyne.io/systray", "golang.org/x/sys", "rsc.io/qr"}   # what is actually compiled into PCPower.exe
 notices = ["PC Power for Windows includes the following open-source software.", ""]
 notices += ["=" * 70, "The Go programming language and standard library", "=" * 70, lic(goroot), ""]
 for line in mods:

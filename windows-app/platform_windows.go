@@ -752,3 +752,33 @@ func uptime() time.Duration {
 	ms, _, _ := procGetTickCount64.Call()
 	return time.Duration(ms) * time.Millisecond
 }
+
+// defaultGateway is the router this PC uses for the internet (its default route).
+func defaultGateway() string {
+	out, err := powershell(`$r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1; [string]$r.NextHop`).Output()
+	if err != nil {
+		return ""
+	}
+	gw := strings.TrimSpace(string(out))
+	if gw == "0.0.0.0" {
+		return ""
+	}
+	return gw
+}
+
+// boardInfo is the motherboard's maker and model, for BIOS steps that use that maker's names.
+func boardInfo() (maker, product string) {
+	out, err := powershell(`$b = Get-CimInstance Win32_BaseBoard | Select-Object -First 1; $c = Get-CimInstance Win32_ComputerSystem | Select-Object -First 1; [string]$b.Manufacturer + '|' + [string]$b.Product + '|' + [string]$c.Manufacturer`).Output()
+	if err != nil {
+		return "", ""
+	}
+	parts := strings.Split(strings.TrimSpace(string(out)), "|")
+	for len(parts) < 3 {
+		parts = append(parts, "")
+	}
+	maker, product = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+	if maker == "" || strings.Contains(strings.ToLower(maker), "to be filled") {
+		maker = strings.TrimSpace(parts[2])
+	}
+	return maker, product
+}

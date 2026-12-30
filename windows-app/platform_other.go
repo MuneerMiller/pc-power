@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -159,4 +160,29 @@ func uptime() time.Duration {
 	var s float64
 	fmt.Sscan(string(b), &s)
 	return time.Duration(s * float64(time.Second))
+}
+
+// defaultGateway: PCPOWER_FAKE_GATEWAY (host or host:port) for tests, else the Linux routing table.
+func defaultGateway() string {
+	if g := os.Getenv("PCPOWER_FAKE_GATEWAY"); g != "" {
+		return g
+	}
+	b, err := os.ReadFile("/proc/net/route")
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n")[1:] {
+		f := strings.Fields(line)
+		if len(f) > 2 && f[1] == "00000000" {
+			var v uint32
+			fmt.Sscanf(f[2], "%X", &v)
+			return net.IPv4(byte(v), byte(v>>8), byte(v>>16), byte(v>>24)).String()
+		}
+	}
+	return ""
+}
+
+func boardInfo() (maker, product string) {
+	m, p, _ := strings.Cut(os.Getenv("PCPOWER_FAKE_BOARD"), "|")
+	return m, p
 }

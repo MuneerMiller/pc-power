@@ -10,7 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'main.dart';
 
-const phoneAppVersion = '2.9.0';
+const phoneAppVersion = '2.10.0';
 const developerEmail = 'muneermilleror@gmail.com';
 
 // ---------------------------------------------------------------- app lock
@@ -602,6 +602,19 @@ Future<void> handleWidgetRequest(BuildContext context) async {
   try {
     req = await _widgetChannel.invokeMethod<String>('takeRequest');
   } catch (_) {
+    return;
+  }
+  if (req != null && req.startsWith('pair:') && context.mounted) {
+    // Scanned the QR code in PC Power on the PC: the address and code come after # in the link.
+    final link = Uri.tryParse(req.substring(5));
+    final q = link == null ? <String, String>{} : Uri.splitQueryString(link.fragment);
+    final host = q['h'] ?? '', code = q['c'] ?? '', port = int.tryParse(q['p'] ?? '') ?? 8787;
+    if (host.isEmpty || code.isEmpty) {
+      toast(context, 'That QR code is not from PC Power.');
+      return;
+    }
+    final added = await showPairDialog(context, host: host, port: port, code: code, name: q['n']);
+    if (added && context.mounted) toast(context, '${q['n'] ?? 'The PC'} is paired.');
     return;
   }
   if (req != 'off' || !context.mounted) return;

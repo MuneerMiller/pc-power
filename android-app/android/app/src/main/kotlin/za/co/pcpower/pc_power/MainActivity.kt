@@ -12,7 +12,14 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        widgetRequest = intent?.getStringExtra(EXTRA_REQUEST)
+        widgetRequest = intent?.getStringExtra(EXTRA_REQUEST) ?: pairLink(intent)
+    }
+
+    /** A pairing link from the QR code on the PC, as "pair:<link>". */
+    private fun pairLink(i: Intent?): String? {
+        val d = i?.data ?: return null
+        if (i.action != Intent.ACTION_VIEW || d.host != "muneermiller.github.io" || d.path?.startsWith("/pc-power/pair") != true) return null
+        return "pair:$d"
     }
 
     private var netWatch: NetWatch? = null
@@ -26,7 +33,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(EXTRA_REQUEST)?.let { widgetRequest = it }
+        (intent.getStringExtra(EXTRA_REQUEST) ?: pairLink(intent))?.let { widgetRequest = it }
     }
 
     @Deprecated("Activity result API kept for VpnService.prepare")

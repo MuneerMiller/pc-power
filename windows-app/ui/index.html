@@ -61,6 +61,7 @@
 
   /* ---- controls ---- */
   button, .btn { font: 500 14px/1 var(--text); color: var(--ink); background: var(--face); border: 1px solid var(--edge); border-radius: 7px; padding: 9px 14px; cursor: pointer; box-shadow: var(--press); display: inline-flex; align-items: center; gap: 8px; }
+  a.btn { text-decoration: none; }
   button:hover, .btn:hover { border-color: var(--faint); }
   button:active, .btn:active { transform: translateY(1px); box-shadow: none; }
   button:disabled { opacity: .45; cursor: default; transform: none; }
@@ -141,6 +142,17 @@
   .chk:first-child { border-top: none; }
   .chk .lamp { margin-top: 7px; }
 
+  .steps > div { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 14px; align-items: start; padding: 14px 0; border-top: 1px solid var(--edge); }
+  .steps > div:first-child { border-top: none; }
+  .steps .lamp { margin-top: 7px; }
+  .steps b { font: 600 15px/1.3 var(--display); }
+  .steps .sub { color: var(--dim); font-size: 13.5px; }
+  .qrplate { display: grid; grid-template-columns: auto 1fr; gap: 22px; align-items: center; }
+  .qr { background: #fff; padding: 14px; border-radius: 10px; line-height: 0; border: 1px solid var(--edge); }
+  .qr img { image-rendering: pixelated; }
+  .qrhead { font: 600 16px/1.3 var(--display); }
+  .sub3 { font: 600 15px var(--display); margin: 16px 0 8px; }
+  #routerChecks .chk:first-child { margin-top: 8px; }
   details { border-top: 1px solid var(--edge); padding: 12px 0; }
   details summary { cursor: pointer; font-weight: 600; }
   details > :not(summary) { margin-top: 10px; }
@@ -169,7 +181,7 @@
     .hero { grid-template-columns: 1fr; justify-items: center; text-align: center; }
     .facts { justify-content: center; text-align: left; }
     .switches { grid-template-columns: 1fr 1fr; }
-    .two, .pairing { grid-template-columns: 1fr; }
+    .two, .pairing, .qrplate { grid-template-columns: 1fr; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -178,6 +190,7 @@
 <div class="app">
   <nav class="rail" aria-label="Sections">
     <div class="brand"><img src="/icon-192.png" alt=""><b>PC Power</b></div>
+    <button class="nav" data-view="setup" id="navSetupBtn">Setup <span class="hint" id="navSetup"></span></button>
     <button class="nav" data-view="power" aria-current="page">Power</button>
     <button class="nav" data-view="schedules">Schedules <span class="lamp" id="navPaused" hidden title="Schedules paused"></span></button>
     <button class="nav" data-view="automatic">Automatic</button>
@@ -206,6 +219,14 @@
       <div><b>A scheduled turn-off is waiting</b><p id="waitText"></p></div>
       <div class="row"><button data-power="cancel">Cancel it</button></div>
     </div>
+
+    <!-- SETUP -->
+    <section class="view" id="v-setup" hidden>
+      <h1>Set up PC Power</h1>
+      <p class="lede">Each step can be done on its own, in any order. PC Power checks them for you and keeps this list up to date.</p>
+      <div class="plate"><div class="steps" id="setupList"><div class="empty">Checking…</div></div></div>
+      <p class="hint" id="setupDone" hidden>All done. Your phone can control this PC at home and away, and turn it on.</p>
+    </section>
 
     <!-- POWER -->
     <section class="view" id="v-power">
@@ -303,9 +324,17 @@
     <section class="view" id="v-phones" hidden>
       <h1>Phones</h1>
       <p class="lede">Pair a phone once, on your home Wi-Fi. The connection is encrypted and each phone has its own key.</p>
-      <div class="plate pairing">
+      <div class="plate qrplate">
+        <div class="qr"><img id="qrImg" alt="QR code for pairing a phone" width="168" height="168"></div>
         <div>
-          <div class="hint">Pairing code</div>
+          <b class="qrhead">Scan this with your phone's camera</b>
+          <p class="hint">Your phone opens PC Power with this PC filled in: tap Pair and you are done. If PC Power is not on the phone yet, the camera opens a page to download it.</p>
+          <p class="hint">Only scan it on your home Wi-Fi, and only let people you trust see it.</p>
+        </div>
+      </div>
+      <div class="plate pairing" style="margin-top:12px">
+        <div>
+          <div class="hint">Or type the pairing code</div>
           <div class="code" id="code">········</div>
           <div class="hint" style="margin-top:8px">In PC Power on your phone, tap Add PC and enter this code. Address <span class="mono" id="addr">…</span>, network card <span class="mono" id="mac">…</span>.</div>
         </div>
@@ -320,8 +349,19 @@
     <section class="view" id="v-vpn" hidden>
       <h1>Home VPN</h1>
       <p class="lede">With a home VPN, PC Power on your phone reaches this PC from anywhere. Your router lets only your phone in, and nothing else is opened to the internet.</p>
+      <div class="plate" id="routerCard">
+        <div class="row" style="justify-content:space-between"><b class="qrhead" id="routerName">Looking for your router…</b><button class="quiet" id="routerRecheck">Check again</button></div>
+        <div id="routerChecks"></div>
+        <div id="routerGuide" hidden>
+          <h3 class="sub3">On your router</h3>
+          <ol id="routerSteps"></ol>
+          <p class="hint" id="routerNote"></p>
+          <div class="row"><a class="btn go" id="routerOpen" target="_blank" rel="noopener">Open the router's VPN page</a><span class="hint">Opens in your browser.</span></div>
+        </div>
+      </div>
+      <h2>VPN profiles on this PC</h2>
       <div class="plate"><div class="list" id="vpnList"></div></div>
-      <div class="row" style="margin-top:14px"><label class="btn go" tabindex="0">Add a WireGuard profile<input type="file" id="vpnFile" accept=".conf,text/plain" hidden></label></div>
+      <div class="row" style="margin-top:14px"><label class="btn" tabindex="0">Add a WireGuard profile<input type="file" id="vpnFile" accept=".conf,text/plain" hidden></label></div>
       <h2>How it works</h2>
       <ol class="hint">
         <li>On your router, turn on the WireGuard VPN server and add one client for each phone.</li>
@@ -340,7 +380,13 @@
       <div class="row" style="margin-top:14px"><button class="go" id="wolFix" hidden>Fix these for me</button><button id="wolRecheck">Check again</button></div>
       <p class="hint" id="wolHint"></p>
       <h2>In the BIOS</h2>
-      <ol>
+      <div class="plate" id="biosCard" hidden>
+        <b class="qrhead" id="biosHead"></b>
+        <p class="hint" style="margin:2px 0 8px">Menu names can differ a little by BIOS version.</p>
+        <ol id="biosSteps"></ol>
+        <div class="row"><button id="biosGo">Restart into the BIOS</button><span class="hint">Restarts in 60 seconds. Save your work first.</span></div>
+      </div>
+      <ol id="biosGeneric">
         <li>Plug the PC into the router with a cable if you can.</li>
         <li>Turn on Wake-on-LAN and turn ErP off. Names differ by brand: Wake on LAN, Power On By PCI-E, Resume by LAN.</li>
         <li>MSI boards: Settings, Advanced, Wake Up Event Setup, set "Wake Up Event By" to OS. On BIOS the PC can turn itself back on after every shutdown.</li>
@@ -421,8 +467,10 @@ function show(view) {
   document.querySelectorAll('.view').forEach(v => v.hidden = v.id !== 'v-' + view);
   document.querySelectorAll('.nav').forEach(n => { if (n.dataset.view === view) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
   try { sessionStorage.setItem('pcp_view', view); } catch (e) {}
-  if (view === 'wake') wol();
-  if (view === 'vpn') refreshVpn();
+  if (view === 'wake') { wol(); board(); }
+  if (view === 'vpn') { refreshVpn(); router(); }
+  if (view === 'phones') loadQR();
+  if (view === 'setup') renderSetup();
 }
 document.querySelectorAll('.nav').forEach(n => n.addEventListener('click', () => show(n.dataset.view)));
 
@@ -474,6 +522,7 @@ function nextEvent(st) {
 async function refresh() {
   try {
     const [st, loc] = await Promise.all([api('GET', '/api/status'), api('GET', '/api/local')]);
+    lastLoc = loc;
     nextTurnOn = (st.turnOn && st.turnOn.next) || ''; turnOnError = (st.turnOn && st.turnOn.error) || '';
     uptime = st.uptimeMinutes || 0;
     pend = st.pending; pendAt = pend ? Date.now() + pend.seconds * 1000 : 0; showDial();
@@ -520,7 +569,7 @@ async function refresh() {
       lastDev = dj;
       $('#devices').innerHTML = loc.devices.length ? loc.devices.map(d => `
         <div><div class="what"><b>${esc(d.name)}</b><div class="sub">Paired ${esc(d.added)}${d.lastSeen ? ', last used ' + esc(d.lastSeen) : ''}</div></div>
-        <button class="quiet danger" data-unpair="${esc(d.id)}" data-name="${esc(d.name)}">Remove</button></div>`).join('') : '<div class="empty">No phones yet. Enter the code above in PC Power on your phone.</div>';
+        <button class="quiet danger" data-unpair="${esc(d.id)}" data-name="${esc(d.name)}">Remove</button></div>`).join('') : '<div class="empty">No phones yet. Scan the QR code above with your phone\'s camera.</div>';
     }
     $('#addr').textContent = st.ip ? `${st.ip}:${st.port}` : 'none';
     $('#mac').textContent = st.mac || 'unknown';
@@ -541,11 +590,17 @@ async function refresh() {
       f.name.value = st.name; f.autostart.checked = loc.autostart || loc.installed; f.autostart.disabled = !loc.autostartSupported || loc.installed;
       if (loc.installed) $('#autoLabel').textContent = 'Installed: PC Power starts with Windows, before sign-in';
     }
+    if (lastCode && lastCode !== loc.code) loadQR();
+    lastCode = loc.code;
+    refreshVpn().then(renderSetup);
   } catch (e) { toast(KEY ? 'PC Power is not responding. Is it still running?' : 'Open PC Power from its tray icon or the Start menu.', true); }
 }
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b || b.classList.contains('nav') || b.closest('dialog')) return;
+  if (b.dataset.goto) { show(b.dataset.goto); return; }
+  if (b.dataset.click) { $('#' + b.dataset.click).click(); return; }
+  if (b.id === 'routerRecheck') { router(true); return; }
   try {
     if (b.dataset.power) {
       const a = b.dataset.power;
@@ -658,10 +713,11 @@ $('#agree').addEventListener('click', async () => {
   catch (err) { toast(err.message, true); }
 });
 $('#disagree').addEventListener('click', async () => { try { await api('POST', '/api/local/quit'); } catch (e) {} document.body.innerHTML = '<main><p>PC Power has been closed. You can close this window.</p></main>'; });
-let vpnShown = '';
+let vpnShown = '', vpnProfiles = null, lastLoc = null, lastCode = '';
 async function refreshVpn() {
   try {
     const v = await api('GET', '/api/local/vpn');
+    vpnProfiles = v.profiles;
     const html = v.profiles.length ? v.profiles.map(p => `<div><span class="lamp ${p.phone ? 'on' : 'live'}"></span><div class="what"><b>${esc(p.name)}</b><div class="sub">Router ${esc(p.endpoint)}. ${p.phone ? 'On ' + esc(p.phone) + '.' : 'Waiting for a phone to pick it up at home.'}</div></div><button class="quiet danger" data-vpndel="${esc(p.id)}">Remove</button></div>`).join('')
       : '<div class="empty">No VPN profile yet. Download one from your router and PC Power offers to add it.</div>';
     if (html !== vpnShown) { $('#vpnList').innerHTML = html; vpnShown = html; }
@@ -697,8 +753,97 @@ $('#skipForm').addEventListener('submit', async e => {
   try { await api('PUT', '/api/automation', { skipDates: [...skipDates, d] }); e.target.reset(); refresh(); }
   catch (err) { toast(err.message, true); }
 });
+// ---- setup checklist ----
+function renderSetup() {
+  const loc = lastLoc; if (!loc) return;
+  const net = loc.network || {};
+  const items = [];
+  if (loc.installed || loc.canInstall) items.push({ ok: !!loc.installed, t: 'Install PC Power', s: loc.installed ? 'Installed: it starts with Windows, before anyone signs in.' : 'So schedules run before anyone signs in, and the PC can be turned off again after you turn it on.', btn: ['Install', 'click', 'install'] });
+  items.push({ ok: !net.problem, t: 'Let your phone find this PC', s: !net.problem ? 'Windows lets phones on your home network reach this PC.' : $('#netText').textContent, btn: ['Fix it', 'click', 'netFix'] });
+  items.push({ ok: loc.devices.length > 0, t: 'Pair your phone', s: loc.devices.length ? `${loc.devices.length === 1 ? loc.devices[0].name + ' is' : loc.devices.length + ' phones are'} paired.` : 'Scan a QR code with your phone\'s camera. It takes a few seconds.', btn: ['Pair a phone', 'goto', 'phones'] });
+  items.push({ ok: !wolBad, t: 'Turn the PC on from your phone', s: !wolBad ? 'Windows is ready. If it still will not turn on, check the BIOS steps.' : 'A few Windows settings need changing. PC Power can do most of them for you.', btn: ['Turn-on setup', 'goto', 'wake'] });
+  const given = (vpnProfiles || []).some(p => p.phone), have = (vpnProfiles || []).length > 0;
+  items.push({ ok: given, opt: true, t: 'Reach it away from home', s: given ? 'Your phone has the home VPN.' : have ? 'Open PC Power on your phone while it is on your home Wi-Fi: it picks up the VPN by itself.' : 'Uses your router\'s VPN. PC Power checks your router and shows the steps.', btn: ['Home VPN', 'goto', 'vpn'] });
+  const left = items.filter(i => !i.ok && !i.opt).length;
+  $('#navSetup').textContent = left ? `${left} left` : '';
+  $('#setupDone').hidden = items.some(i => !i.ok);
+  $('#setupList').innerHTML = items.map(i => `<div><span class="lamp ${i.ok ? 'on' : i.opt ? '' : 'live'}"></span><div><b>${esc(i.t)}</b>${i.opt && !i.ok ? ' <span class="hint">optional</span>' : ''}<div class="sub">${esc(i.s)}</div></div>${i.ok ? '' : `<button data-${i.btn[1]}="${i.btn[2]}">${esc(i.btn[0])}</button>`}</div>`).join('');
+  if (!setupShownOnce && left && !loc.devices.length && !sessionStorageView) { setupShownOnce = true; show('setup'); }
+  setupShownOnce = true;
+}
+let setupShownOnce = false, sessionStorageView = false;
+
+// ---- pairing QR code ----
+async function loadQR() {
+  try {
+    const r = await fetch('/api/local/pair-qr.png', { headers: { 'X-PCPower': '1', 'X-PCPower-Key': KEY } });
+    if (!r.ok) return;
+    const blob = await r.blob();
+    const fr = new FileReader();
+    fr.onload = () => { $('#qrImg').src = fr.result; };
+    fr.readAsDataURL(blob);
+  } catch (e) {}
+}
+
+// ---- router check ----
+const VPNTEXT = {
+  wireguard: ['on', 'This router can run a WireGuard VPN server.'],
+  some: ['live', 'Some models of this brand can run a WireGuard VPN server. The steps below show where to look.'],
+  openvpn: ['cut', 'This router only has an OpenVPN server. PC Power needs WireGuard.'],
+  no: ['cut', 'Routers like this, often supplied by internet providers, usually have no VPN server.'],
+  unknown: ['live', 'PC Power could not tell whether this router has a VPN server. The steps below show where to look.'],
+};
+const NATTEXT = {
+  ok: ['on', 'Your router has its own internet address, so your phone can reach the VPN from outside.'],
+  cgnat: ['cut', 'Your internet provider shares one internet address between many homes, so nothing at home can be reached from outside, a VPN included. Ask your provider for a public IP address: many give one free or for a small fee.'],
+  double: ['cut', 'Another router sits in front of this one, so the VPN cannot be reached from outside. Put the provider\'s box in bridge mode, or set up the VPN on that box instead.'],
+};
+async function router(fresh) {
+  try {
+    if (fresh) $('#routerName').textContent = 'Checking your router…';
+    const r = await api('GET', '/api/local/router' + (fresh ? '?fresh=1' : ''));
+    $('#routerName').textContent = r.brand ? [r.brand, r.model].filter(Boolean).join(' ') + (r.firmware ? `, firmware ${r.firmware}` : '') : r.gateway ? `Your router (${r.gateway})` : 'No router found';
+    const rows = [];
+    if (r.gateway) rows.push(VPNTEXT[r.vpn] || VPNTEXT.unknown);
+    if (NATTEXT[r.nat]) rows.push(NATTEXT[r.nat]);
+    for (const p of r.endpoint || []) rows.push(['live', p]);
+    $('#routerChecks').innerHTML = rows.map(([l, t]) => `<div class="chk"><span class="lamp ${l}"></span><span>${esc(t)}</span></div>`).join('');
+    $('#routerSteps').innerHTML = (r.steps || []).map(t => `<li>${esc(t)}</li>`).join('');
+    $('#routerNote').textContent = r.note || '';
+    $('#routerOpen').href = r.openUrl || '#';
+    $('#routerOpen').hidden = !r.openUrl;
+    $('#routerGuide').hidden = !(r.steps || []).length || (!!(vpnProfiles || []).length && !(r.endpoint || []).some(x => / now /.test(x)));
+  } catch (e) { $('#routerName').textContent = 'Could not check the router.'; }
+}
+
+// ---- BIOS steps for this PC's motherboard ----
+const BIOS = {
+  msi: ['Restart into the BIOS with the button below, then press F7 for Advanced mode.', 'Settings, Advanced, Power Management Setup: set ErP Ready to Disabled.', 'Settings, Advanced, Wake Up Event Setup: set Resume By PCI-E Device (or Resume By Onboard LAN) to Enabled. If the PC turns itself back on after shutting down, set "Wake Up Event By" to OS.', 'Press F10 to save and restart.'],
+  asus: ['Restart into the BIOS with the button below, then press F7 for Advanced Mode.', 'Advanced, APM Configuration: set ErP Ready to Disabled and Power On By PCI-E to Enabled.', 'Press F10 to save and restart.'],
+  gigabyte: ['Restart into the BIOS with the button below, then press F2 for Advanced Mode.', 'Settings, Platform Power: set ErP to Disabled and Wake on LAN to Enabled.', 'Press F10 to save and restart.'],
+  asrock: ['Restart into the BIOS with the button below, then press F6 for Advanced Mode.', 'Advanced, ACPI Configuration: set PCIE Devices Power On to Enabled. If Deep Sleep is listed, disable it.', 'Press F10 to save and restart.'],
+  dell: ['Restart into the BIOS with the button below.', 'Power Management: set Wake on LAN to LAN Only and Deep Sleep Control to Disabled.', 'Apply, then exit.'],
+  hp: ['Restart into the BIOS with the button below.', 'Advanced, Power-On Options (or Built-In Device Options): enable S5 Wake on LAN.', 'Save changes and exit.'],
+  lenovo: ['Restart into the BIOS with the button below.', 'Power: set Wake on LAN to Enabled (or Primary). If Enhanced Power Saving Mode is there, turn it off.', 'Press F10 to save and exit.'],
+};
+let boardDone = false;
+async function board() {
+  if (boardDone) return;
+  try {
+    const b = await api('GET', '/api/local/board');
+    boardDone = true;
+    const steps = BIOS[b.key];
+    if (!steps) return;
+    const BRAND = { msi: 'MSI', asus: 'ASUS', gigabyte: 'Gigabyte', asrock: 'ASRock', dell: 'Dell', hp: 'HP', lenovo: 'Lenovo' };
+    $('#biosHead').textContent = `Steps for your ${BRAND[b.key]} ${b.model ? b.model : 'PC'}`;
+    $('#biosSteps').innerHTML = steps.map(t => `<li>${esc(t)}</li>`).join('');
+    $('#biosCard').hidden = false; $('#biosGeneric').hidden = true;
+  } catch (e) {}
+}
+$('#biosGo').dataset.power = 'bios';
+
 let start = 'power';
-try { start = new URLSearchParams(location.search).get('view') || sessionStorage.getItem('pcp_view') || 'power'; } catch (e) {}
+try { const sv = sessionStorage.getItem('pcp_view'); sessionStorageView = !!sv; start = new URLSearchParams(location.search).get('view') || sv || 'power'; } catch (e) {}
 show(document.getElementById('v-' + start) ? start : 'power');
 refresh(); setInterval(refresh, 4000);
 wol();

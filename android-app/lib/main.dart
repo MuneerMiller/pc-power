@@ -670,8 +670,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 // ---------------------------------------------------------------- pairing
 
 /// Asks for the pairing code (and the address if needed) and pairs. For [existing], re-pairs that PC in place.
-Future<bool> showPairDialog(BuildContext context, {String host = '', int port = 8787, bool askAddress = false, Pc? existing}) async {
-  final hostC = TextEditingController(text: host), codeC = TextEditingController();
+Future<bool> showPairDialog(BuildContext context, {String host = '', int port = 8787, bool askAddress = false, Pc? existing, String code = '', String? name}) async {
+  final hostC = TextEditingController(text: host), codeC = TextEditingController(text: code);
   String? error;
   var busy = false;
   final added = await showDialog<bool>(
@@ -679,7 +679,7 @@ Future<bool> showPairDialog(BuildContext context, {String host = '', int port = 
     barrierDismissible: false,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setD) => AlertDialog(
-        title: Text(existing == null ? 'Pair with PC' : 'Pair ${existing.name} again'),
+        title: Text(existing != null ? 'Pair ${existing.name} again' : name != null && name.isNotEmpty ? 'Pair with $name?' : 'Pair with PC'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
