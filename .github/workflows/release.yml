@@ -6,6 +6,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -15,13 +17,18 @@ on:
 permissions:
   contents: read
 
+# Publishing a release on github.com also pushes its tag: run once per tag.
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: windows-app/go.mod
@@ -48,7 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -108,7 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
@@ -116,9 +123,13 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
         run: |
           cd out
+          # A release made by hand may already carry the signed APK: keep it and include it in the checksums.
+          if [ ! -f PCPower-Android.apk ] && gh release view "$TAG" >/dev/null 2>&1; then
+            gh release download "$TAG" -p PCPower-Android.apk || true
+          fi
           FILES=$(ls PCPower-Windows.exe PCPower-Android.apk 2>/dev/null)
           sha256sum $FILES > SHA256SUMS.txt
           cat SHA256SUMS.txt
