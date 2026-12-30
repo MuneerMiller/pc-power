@@ -130,7 +130,7 @@ jobs:
           if [ ! -f PCPower-Android.apk ] && gh release view "$TAG" >/dev/null 2>&1; then
             gh release download "$TAG" -p PCPower-Android.apk || true
           fi
-          FILES=$(ls PCPower-Windows.exe PCPower-Android.apk 2>/dev/null)
+          FILES=$(ls PCPower-Windows.exe PCPower-Android.apk 2>/dev/null || true)
           sha256sum $FILES > SHA256SUMS.txt
           cat SHA256SUMS.txt
           NOTES=../docs/release-notes/$TAG.md
