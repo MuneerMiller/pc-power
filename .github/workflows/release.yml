@@ -58,27 +58,34 @@ jobs:
           channel: stable
           cache: true
       - name: Release key
+        id: key
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           # A release must never be signed with a throwaway debug key: updates could not install over it.
+          # Without the key secrets, the APK is signed and uploaded by hand (docs/RELEASE.md).
           if [ -z "$KEYSTORE_B64" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::The Android release key is missing (secrets ANDROID_KEYSTORE_B64 and ANDROID_KEY_PASSWORD)."
-            exit 1
+            echo "::warning::No Android release key in the secrets: the APK is not built here."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
           umask 077
           echo "$KEYSTORE_B64" | base64 -d > android-app/android/upload-key.jks
           printf 'storeFile=../upload-key.jks\nstorePassword=%s\nkeyAlias=upload\nkeyPassword=%s\n' "$KEY_PASSWORD" "$KEY_PASSWORD" > android-app/android/key.properties
       - name: Test
+        if: steps.key.outputs.ok == 'true'
         working-directory: android-app
         run: |
           flutter pub get
           flutter test test/widget_test.dart
       - name: Build
+        if: steps.key.outputs.ok == 'true'
         working-directory: android-app
         run: flutter build apk --release
       - name: Check the signature
+        if: steps.key.outputs.ok == 'true'
         run: |
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs android-app/build/app/outputs/flutter-apk/app-release.apk | tee certs.txt
@@ -88,6 +95,7 @@ jobs:
         if: always()
         run: rm -f android-app/android/upload-key.jks android-app/android/key.properties
       - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.ok == 'true'
         with:
           name: android
           path: PCPower-Android.apk
@@ -111,12 +119,13 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           cd out
-          sha256sum PCPower-Windows.exe PCPower-Android.apk > SHA256SUMS.txt
+          FILES=$(ls PCPower-Windows.exe PCPower-Android.apk 2>/dev/null)
+          sha256sum $FILES > SHA256SUMS.txt
           cat SHA256SUMS.txt
           NOTES=../docs/release-notes/$TAG.md
           [ -f "$NOTES" ] || NOTES=/dev/null
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" PCPower-Windows.exe PCPower-Android.apk SHA256SUMS.txt --clobber
+            gh release upload "$TAG" $FILES SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" PCPower-Windows.exe PCPower-Android.apk SHA256SUMS.txt --title "PC Power ${TAG#v}" --notes-file "$NOTES" --latest
+            gh release create "$TAG" $FILES SHA256SUMS.txt --title "PC Power ${TAG#v}" --notes-file "$NOTES" --latest
           fi

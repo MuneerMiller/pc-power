@@ -76,6 +76,10 @@ They can be hosted on muneermiller.github.io (see `pc-power/` there) or with Git
 3. The Release workflow builds both apps from that tag, runs the Windows install test and the phone tests,
    signs the APK with the release key (repository secrets `ANDROID_KEYSTORE_B64` and `ANDROID_KEY_PASSWORD`),
    refuses a debug-signed APK, and publishes `PCPower-Windows.exe`, `PCPower-Android.apk` and `SHA256SUMS.txt`.
+   If those secrets are not set, the workflow publishes the Windows app only. Then build the APK on a machine
+   that has the key (`flutter build apk --release` with `android/key.properties`), check it with
+   `apksigner verify --print-certs`, upload it as `PCPower-Android.apk` with `gh release upload vX.Y.Z`,
+   and upload a new `SHA256SUMS.txt` covering both files.
 4. The website and README link to `releases/latest/download/...`, so they point at the new files by themselves.
 
 The release key that signs the APK is the same upload key Google Play will use later (section 1). Keep the backup.
