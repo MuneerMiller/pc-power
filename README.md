@@ -5,8 +5,17 @@
 Schedule when your PC turns off and on, and control it from your phone. A Windows tray app and an
 Android app that talk directly to each other: no account, no server, nothing collected.
 
-> **Status:** early release. It runs on my own PC and phone; it has not been tested widely yet and
-> is not on the app stores. Expect rough edges.
+## Download
+
+| | |
+| --- | --- |
+| **Windows 10/11 (64-bit)** | [PCPower-Windows.exe](https://github.com/MuneerMiller/pc-power/releases/latest/download/PCPower-Windows.exe) |
+| **Android 7+** | [PCPower-Android.apk](https://github.com/MuneerMiller/pc-power/releases/latest/download/PCPower-Android.apk) |
+
+All versions and checksums: [Releases](https://github.com/MuneerMiller/pc-power/releases). Setup steps: [muneermiller.github.io/pc-power](https://muneermiller.github.io/pc-power/).
+
+> **Status:** early release. Not on the app stores yet, so Windows and Android warn the first time you open it
+> (see the setup steps). Both files are built and tested by GitHub Actions from the tagged source.
 
 ## What it does
 

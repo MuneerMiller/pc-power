@@ -69,7 +69,18 @@ They can be hosted on muneermiller.github.io (see `pc-power/` there) or with Git
 3. Push: GitHub Actions runs the Windows install test. Only release if it passes.
 4. Test on a real PC and phone: pair, shut down, turn on, a schedule, the widget.
 
-## 6. iPhone (later)
+## 6. Publish a version for download (GitHub release)
+
+1. Do the steps in section 5, then write `docs/release-notes/vX.Y.Z.md`.
+2. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. The Release workflow builds both apps from that tag, runs the Windows install test and the phone tests,
+   signs the APK with the release key (repository secrets `ANDROID_KEYSTORE_B64` and `ANDROID_KEY_PASSWORD`),
+   refuses a debug-signed APK, and publishes `PCPower-Windows.exe`, `PCPower-Android.apk` and `SHA256SUMS.txt`.
+4. The website and README link to `releases/latest/download/...`, so they point at the new files by themselves.
+
+The release key that signs the APK is the same upload key Google Play will use later (section 1). Keep the backup.
+
+## 7. iPhone (later)
 
 Needs a Mac (or a cloud Mac), Xcode and an Apple Developer account (USD 99 a year). The phone app is Flutter, so most of it carries over;
 the widget, the quick tile and the local-network permission need iPhone-specific work.

@@ -10,7 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'main.dart';
 
-const phoneAppVersion = '2.8.1';
+const phoneAppVersion = '2.9.0';
 const developerEmail = 'muneermilleror@gmail.com';
 
 // ---------------------------------------------------------------- app lock
